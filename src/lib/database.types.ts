@@ -37,16 +37,19 @@ export type Database = {
       categorias: {
         Row: {
           creado_por: string | null
+          eliminado_en: string | null
           id: number
           nombre: string
         }
         Insert: {
           creado_por?: string | null
+          eliminado_en?: string | null
           id?: never
           nombre: string
         }
         Update: {
           creado_por?: string | null
+          eliminado_en?: string | null
           id?: never
           nombre?: string
         }
@@ -216,6 +219,7 @@ export type Database = {
           activo: boolean
           categoria_id: number
           creado_por: string | null
+          eliminado_en: string | null
           foto: string | null
           id: number
           maneja_inventario: boolean
@@ -226,6 +230,7 @@ export type Database = {
           activo?: boolean
           categoria_id: number
           creado_por?: string | null
+          eliminado_en?: string | null
           foto?: string | null
           id?: never
           maneja_inventario?: boolean
@@ -236,6 +241,7 @@ export type Database = {
           activo?: boolean
           categoria_id?: number
           creado_por?: string | null
+          eliminado_en?: string | null
           foto?: string | null
           id?: never
           maneja_inventario?: boolean
@@ -568,6 +574,9 @@ export type Database = {
         Args: { p_activo: boolean; p_es_admin: boolean; p_id: string }
         Returns: undefined
       }
+      categoria_vigente: { Args: { p_categoria: number }; Returns: boolean }
+      eliminar_categoria: { Args: { p_id: number }; Returns: string[] }
+      eliminar_producto: { Args: { p_id: number }; Returns: string }
       es_activo: { Args: never; Returns: boolean }
       es_admin: { Args: never; Returns: boolean }
       es_mi_venta: { Args: { p_venta: number }; Returns: boolean }
@@ -579,6 +588,11 @@ export type Database = {
         Args: { p_empleado: string; p_producto: number }
         Returns: boolean
       }
+      exigir_socio_o_admin: {
+        Args: { p_categoria: number; p_mensaje: string }
+        Returns: undefined
+      }
+      foto_sin_producto: { Args: { p_producto: number }; Returns: boolean }
       inventario_socio: {
         Args: { p_desde: string; p_hasta: string }
         Returns: {
@@ -617,6 +631,8 @@ export type Database = {
           ventas_netas: number
         }[]
       }
+      restaurar_categoria: { Args: { p_id: number }; Returns: undefined }
+      restaurar_producto: { Args: { p_id: number }; Returns: undefined }
       retiros_socio: {
         Args: { p_desde: string; p_hasta: string }
         Returns: {

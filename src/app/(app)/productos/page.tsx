@@ -10,7 +10,9 @@ import { CampoFoto } from "@/components/campo-foto";
 import { FotoProducto } from "@/components/foto-producto";
 import { stockBajo, textoStock } from "@/lib/formato";
 import { urlFoto } from "@/lib/fotos";
-import { actualizarProducto, crearCategoria, crearProducto, salirCategoria, unirseCategoria } from "./actions";
+import { actualizarProducto, crearCategoria, crearProducto, eliminarCategoria, eliminarProducto, salirCategoria, unirseCategoria } from "./actions";
+import { separarEliminados } from "./catalogo";
+import { Eliminados } from "./eliminados";
 
 export const metadata: Metadata = { title: "Productos y socios" };
 
@@ -27,7 +29,7 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
   const [{ data: categorias }, { data: socios }, { data: stock }] = await Promise.all([
     supabase
       .from("categorias")
-      .select("id, nombre, creado_por, productos(id, nombre, precio, activo, maneja_inventario, creado_por, foto)")
+      .select("id, nombre, creado_por, eliminado_en, productos(id, nombre, precio, activo, maneja_inventario, creado_por, foto, eliminado_en)")
       .order("nombre")
       .order("nombre", { referencedTable: "productos" })
       .throwOnError(),
@@ -36,28 +38,36 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
   ]);
   const stockPor = new Map(stock?.map((s) => [s.producto_id, Number(s.stock ?? 0)]));
   const mias = new Set(socios?.filter((s) => s.empleado_id === empleado.id).map((s) => s.categoria_id));
-  // "mias" o el id de una categoría; cualquier otro valor muestra todas.
-  const filtro = typeof categoria === "string" && (categoria === "mias" || categorias?.some((c) => String(c.id) === categoria)) ? categoria : undefined;
-  const visibles = categorias?.filter((c) => !filtro || (filtro === "mias" ? mias.has(c.id) : String(c.id) === filtro)) ?? [];
+  // Lo eliminado se archiva; aquí solo lo ve quien puede restaurarlo, en su propia pestaña
+  const { vigentes, eliminadas, conProductosEliminados } = separarEliminados(categorias, (id) => empleado.es_admin || mias.has(id));
+  const hayEliminados = !!(eliminadas.length || conProductosEliminados.length);
+  // "mias", "eliminados" o el id de una categoría; cualquier otro valor muestra todas.
+  const filtro =
+    categoria === "mias" || (categoria === "eliminados" && hayEliminados) || vigentes.some((c) => String(c.id) === categoria)
+      ? (categoria as string)
+      : undefined;
+  const visibles = filtro === "eliminados" ? [] : vigentes.filter((c) => !filtro || (filtro === "mias" ? mias.has(c.id) : String(c.id) === filtro));
 
   return (
     <>
       <Titulo descripcion="Ser socio de una categoría te hace dueño de todos sus productos: puedes registrar inventario y retirar el dinero de sus ventas. Cualquier empleado puede vender cualquier producto.">
         Productos y socios
       </Titulo>
-      {!!categorias?.length && (
+      {(!!vigentes.length || hayEliminados) && (
         <Pestanas
           etiqueta="Categorías que se muestran"
           opciones={[
             { href: "/productos", texto: "Todas", activa: !filtro },
             { href: "/productos?categoria=mias", texto: "Mis categorías", activa: filtro === "mias" },
-            ...categorias.map((c) => ({ href: `/productos?categoria=${c.id}`, texto: c.nombre, activa: filtro === String(c.id) })),
+            ...vigentes.map((c) => ({ href: `/productos?categoria=${c.id}`, texto: c.nombre, activa: filtro === String(c.id) })),
+            ...(hayEliminados ? [{ href: "/productos?categoria=eliminados", texto: "Eliminados", activa: filtro === "eliminados" }] : []),
           ]}
         />
       )}
 
       <div className="flex flex-col gap-4">
-        {!categorias?.length && <Vacio>Aún no hay categorías</Vacio>}
+        {filtro === "eliminados" && <Eliminados eliminadas={eliminadas} conProductosEliminados={conProductosEliminados} />}
+        {!vigentes.length && filtro !== "eliminados" && <Vacio>Aún no hay categorías</Vacio>}
         {filtro === "mias" && !visibles.length && <Vacio>Aún no eres socio de ninguna categoría</Vacio>}
         {visibles.map((cat) => {
           const sociosCat = socios?.filter((s) => s.categoria_id === cat.id) ?? [];
@@ -156,6 +166,15 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
                             </label>
                             <BotonEnvio variante="secundario">Guardar</BotonEnvio>
                           </FormAccion>
+                          {/* Solo socios y admins; quien lo creó sin ser socio lo edita pero no lo elimina */}
+                          {puedeEditar && (
+                            <FormAccion accion={eliminarProducto} className="mb-2 sm:pl-13" claseAviso="mt-2">
+                              <input type="hidden" name="id" value={p.id} />
+                              <BotonConfirmar variante="fantasma" confirmar="Sí, eliminar" className="-ml-4">
+                                Eliminar producto
+                              </BotonConfirmar>
+                            </FormAccion>
+                          )}
                         </details>
                       ) : (
                         <div className="flex items-center gap-3 py-1">
@@ -190,22 +209,34 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
                   </FormAccion>
                 </details>
               )}
+
+              {puedeEditar && (
+                <FormAccion accion={eliminarCategoria} className="mt-3 flex flex-wrap items-center gap-x-3 border-t border-stone-100 pt-3 dark:border-stone-700" claseAviso="mt-2">
+                  <input type="hidden" name="id" value={cat.id} />
+                  <BotonConfirmar variante="fantasma" confirmar="Sí, eliminar la categoría" className="-ml-4">
+                    Eliminar categoría
+                  </BotonConfirmar>
+                  <span className="text-xs text-stone-500 dark:text-stone-400">Si ya tiene ventas, queda en Eliminados y se puede restaurar</span>
+                </FormAccion>
+              )}
             </Tarjeta>
           );
         })}
 
-        <Tarjeta>
-          <h2 className="mb-3 font-medium text-stone-900 dark:text-stone-50">Nueva categoría</h2>
-          <FormAccion accion={crearCategoria} className="flex flex-wrap items-end gap-2">
-            <Etiqueta texto="Nombre" className="flex-1">
-              <Entrada name="nombre" required />
-            </Etiqueta>
-            <label className="flex min-h-10 items-center gap-2 text-sm text-stone-700 dark:text-stone-300">
-              <input type="checkbox" name="ser_socio" defaultChecked className="size-4" /> Ser socio
-            </label>
-            <BotonEnvio>Crear</BotonEnvio>
-          </FormAccion>
-        </Tarjeta>
+        {filtro !== "eliminados" && (
+          <Tarjeta>
+            <h2 className="mb-3 font-medium text-stone-900 dark:text-stone-50">Nueva categoría</h2>
+            <FormAccion accion={crearCategoria} className="flex flex-wrap items-end gap-2">
+              <Etiqueta texto="Nombre" className="flex-1">
+                <Entrada name="nombre" required />
+              </Etiqueta>
+              <label className="flex min-h-10 items-center gap-2 text-sm text-stone-700 dark:text-stone-300">
+                <input type="checkbox" name="ser_socio" defaultChecked className="size-4" /> Ser socio
+              </label>
+              <BotonEnvio>Crear</BotonEnvio>
+            </FormAccion>
+          </Tarjeta>
+        )}
       </div>
     </>
   );

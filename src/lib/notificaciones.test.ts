@@ -6,6 +6,7 @@ describe("destinoNotificacion", () => {
     ["retiro", "/retiros"],
     ["registro_pendiente", "/admin/empleados"],
     ["cuenta_aprobada", "/ventas/nueva"],
+    ["categoria_eliminada", "/productos"],
   ])("«%s» lleva a %s", (tipo, destino) => {
     expect(destinoNotificacion(tipo, null)).toBe(destino);
   });
