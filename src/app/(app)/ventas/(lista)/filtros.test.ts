@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { hrefVentas, leerVista } from "./filtros";
+import { hrefVentas, leerVista, textoVacio } from "./filtros";
 
 describe("leerVista", () => {
   test("«Mis categorías» para cualquiera", () => {
@@ -34,5 +34,19 @@ describe("hrefVentas", () => {
 
   test("la vista y la categoría", () => {
     expect(hrefVentas("todas", 3)).toBe("/ventas?ver=todas&categoria=3");
+  });
+});
+
+describe("textoVacio", () => {
+  test("quien no es socio de ninguna categoría", () => {
+    expect(textoVacio(true)).toBe("Aún no eres socio de ninguna categoría");
+  });
+
+  test("sin ventas de la categoría elegida", () => {
+    expect(textoVacio(false, "Alfajores")).toBe("No hay ventas registradas de Alfajores");
+  });
+
+  test("sin ventas y sin categoría elegida", () => {
+    expect(textoVacio(false)).toBe("No hay ventas registradas");
   });
 });

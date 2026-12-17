@@ -18,3 +18,10 @@ export function hrefVentas(vista: Vista, categoria?: number) {
   const consulta = params.toString();
   return consulta ? `/ventas?${consulta}` : "/ventas";
 }
+
+// El aviso cuando no hay ventas que mostrar. `sinSociedades`: en «Mis categorías», quien no es
+// socio de ninguna; `categoria`: el nombre de la elegida, si hay una.
+export function textoVacio(sinSociedades: boolean, categoria?: string) {
+  if (sinSociedades) return "Aún no eres socio de ninguna categoría";
+  return categoria ? `No hay ventas registradas de ${categoria}` : "No hay ventas registradas";
+}
