@@ -37,6 +37,15 @@ export function Etiqueta({ texto, children, className }: { texto: string; childr
   );
 }
 
+// Casilla con su texto: toda la etiqueta se toca y, con pantalla táctil, mide 44 px
+export function Casilla({ texto, ...props }: Omit<ComponentProps<"input">, "type"> & { texto: string }) {
+  return (
+    <label className="flex min-h-10 cursor-pointer items-center gap-2 text-sm text-stone-700 pointer-coarse:min-h-11 dark:text-stone-300">
+      <input type="checkbox" className="size-4" {...props} /> {texto}
+    </label>
+  );
+}
+
 export function Tarjeta({ className, ...props }: ComponentProps<"section">) {
   return <section className={cx("tarjeta", className)} {...props} />;
 }
