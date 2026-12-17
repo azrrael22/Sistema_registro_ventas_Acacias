@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { createClient } from "@/server/supabase";
 import { requerirEmpleadoActivo } from "@/server/sesion";
-import { Casilla, Entrada, Etiqueta, Insignia, Monto, Pestanas, Tarjeta, Titulo, Vacio, cx } from "@/components/ui";
+import { Casilla, Entrada, Etiqueta, Insignia, Monto, Pestanas, Tarjeta, Vacio, cx } from "@/components/ui";
 import { IconoFlecha, IconoMas } from "@/components/iconos";
 import { BotonConfirmar } from "@/components/boton-confirmar";
 import { BotonEnvio } from "@/components/boton-envio";
@@ -13,6 +13,7 @@ import { urlFoto } from "@/lib/fotos";
 import { actualizarProducto, crearCategoria, crearProducto, eliminarCategoria, eliminarProducto, salirCategoria, unirseCategoria } from "./actions";
 import { advertenciaEliminarCategoria, separarEliminados } from "./catalogo";
 import { Eliminados } from "./eliminados";
+import { TituloProductos } from "./titulo-productos";
 
 export const metadata: Metadata = { title: "Productos y socios" };
 
@@ -56,9 +57,7 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
 
   return (
     <>
-      <Titulo descripcion="Ser socio de una categoría te hace dueño de todos sus productos: puedes registrar inventario y retirar el dinero de sus ventas. Cualquier empleado puede vender cualquier producto.">
-        Productos y socios
-      </Titulo>
+      <TituloProductos />
       {(!!vigentes.length || hayEliminados) && (
         <Pestanas
           etiqueta="Categorías que se muestran"

@@ -15,7 +15,7 @@ export default function CargandoVender() {
             ))}
           </div>
         </div>
-        <Esqueleto className="hidden h-64 lg:block" />
+        <Esqueleto className="hidden h-64 rounded-xl lg:block" />
       </div>
     </>
   );
