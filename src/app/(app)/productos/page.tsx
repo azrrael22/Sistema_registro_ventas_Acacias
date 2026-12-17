@@ -11,7 +11,7 @@ import { FotoProducto } from "@/components/foto-producto";
 import { stockBajo, textoStock } from "@/lib/formato";
 import { urlFoto } from "@/lib/fotos";
 import { actualizarProducto, crearCategoria, crearProducto, eliminarCategoria, eliminarProducto, salirCategoria, unirseCategoria } from "./actions";
-import { separarEliminados } from "./catalogo";
+import { advertenciaEliminarCategoria, separarEliminados } from "./catalogo";
 import { Eliminados } from "./eliminados";
 
 export const metadata: Metadata = { title: "Productos y socios" };
@@ -181,7 +181,11 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
                               {puedeEditar && (
                                 <FormAccion accion={eliminarProducto} className="mb-2 sm:pl-13" claseAviso="mt-2">
                                   <input type="hidden" name="id" value={p.id} />
-                                  <BotonConfirmar variante="fantasma" confirmar="Sí, eliminar" className="-ml-4">
+                                  <BotonConfirmar
+                                    variante="peligro"
+                                    confirmar="Sí, eliminar"
+                                    advertencia={`Si «${p.nombre}» ya tiene ventas o inventario registrado, queda en Eliminados y se puede restaurar. Si no, se borra para siempre, con su foto.`}
+                                  >
                                     Eliminar producto
                                   </BotonConfirmar>
                                 </FormAccion>
@@ -223,12 +227,15 @@ export default async function ProductosPage({ searchParams }: PageProps<"/produc
                 )}
 
                 {puedeEditar && (
-                  <FormAccion accion={eliminarCategoria} className="mt-3 flex flex-wrap items-center gap-x-3 border-t border-stone-100 pt-3 dark:border-stone-700" claseAviso="mt-2">
+                  <FormAccion accion={eliminarCategoria} className="mt-3 border-t border-stone-100 pt-3 dark:border-stone-700" claseAviso="mt-2">
                     <input type="hidden" name="id" value={cat.id} />
-                    <BotonConfirmar variante="fantasma" confirmar="Sí, eliminar la categoría" className="-ml-4">
+                    <BotonConfirmar
+                      variante="peligro"
+                      confirmar="Sí, eliminar la categoría"
+                      advertencia={advertenciaEliminarCategoria(cat.productos.length)}
+                    >
                       Eliminar categoría
                     </BotonConfirmar>
-                    <span className="text-xs text-stone-500 dark:text-stone-400">Si ya tiene ventas, queda en Eliminados y se puede restaurar</span>
                   </FormAccion>
                 )}
               </Tarjeta>

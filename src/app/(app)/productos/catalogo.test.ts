@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { separarEliminados } from "./catalogo";
+import { advertenciaEliminarCategoria, separarEliminados } from "./catalogo";
 
 const ayer = "2026-12-09T15:00:00Z";
 const producto = (id: number, eliminado_en: string | null = null) => ({ id, eliminado_en });
@@ -37,5 +37,23 @@ describe("separarEliminados", () => {
 
   test("sin nada eliminado", () => {
     expect(separarEliminados([{ ...snacks, productos: [producto(10)] }], todo)).toMatchObject({ eliminadas: [], conProductosEliminados: [] });
+  });
+});
+
+describe("advertenciaEliminarCategoria", () => {
+  const resto =
+    "Si la categoría ya tiene ventas, inventario o retiros, queda en Eliminados y se puede restaurar; si no, se borra para siempre. " +
+    "Si aún tiene saldo, retíralo antes. Los demás socios recibirán un aviso.";
+
+  test("sin productos no los menciona", () => {
+    expect(advertenciaEliminarCategoria(0)).toBe(resto);
+  });
+
+  test("con un producto, en singular", () => {
+    expect(advertenciaEliminarCategoria(1)).toBe(`Se elimina también su producto. ${resto}`);
+  });
+
+  test("con varios productos, cuántos", () => {
+    expect(advertenciaEliminarCategoria(3)).toBe(`Se eliminan también sus 3 productos. ${resto}`);
   });
 });

@@ -22,3 +22,15 @@ export function separarEliminados<P extends ConEliminado, C extends Categoria<P>
       .filter((c) => c.productos.length),
   };
 }
+
+// Lo que pasa al eliminar una categoría (eliminar_categoria), dicho antes de confirmar.
+// `productos`: cuántos productos vigentes tiene; se van con ella.
+export function advertenciaEliminarCategoria(productos: number) {
+  const conProductos =
+    productos === 1 ? "Se elimina también su producto. " : productos > 1 ? `Se eliminan también sus ${productos} productos. ` : "";
+  return (
+    conProductos +
+    "Si la categoría ya tiene ventas, inventario o retiros, queda en Eliminados y se puede restaurar; si no, se borra para siempre. " +
+    "Si aún tiene saldo, retíralo antes. Los demás socios recibirán un aviso."
+  );
+}
