@@ -110,15 +110,17 @@ export function Monto({ valor, className }: { valor: number | string | null | un
   );
 }
 
-export function Aviso({ tipo = "error", children }: { tipo?: "error" | "ok" | "info"; children: React.ReactNode }) {
+// Colores de Aviso; también los usa la advertencia de BotonConfirmar
+export const estilosAviso = {
+  error: "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300",
+  ok: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
+  info: "border-stone-200 bg-stone-50 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300",
+};
+
+export function Aviso({ tipo = "error", children }: { tipo?: keyof typeof estilosAviso; children: React.ReactNode }) {
   if (!children) return null;
-  const estilos = {
-    error: "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-300",
-    ok: "border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-300",
-    info: "border-stone-200 bg-stone-50 text-stone-700 dark:border-stone-700 dark:bg-stone-800 dark:text-stone-300",
-  };
   return (
-    <p role={tipo === "error" ? "alert" : "status"} className={cx("rounded-lg border px-3 py-2.5 text-sm", estilos[tipo])}>
+    <p role={tipo === "error" ? "alert" : "status"} className={cx("rounded-lg border px-3 py-2.5 text-sm", estilosAviso[tipo])}>
       {children}
     </p>
   );
