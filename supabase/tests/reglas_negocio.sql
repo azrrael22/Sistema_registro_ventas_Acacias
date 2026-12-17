@@ -397,6 +397,135 @@ do $$ declare v_id bigint := (select id from productos where nombre='Camiseta es
   exception when raise_exception then null; end;
 end $$;
 
+-- ===== Eliminar y restaurar productos y categorías =====
+-- A crea Snacks (socio) con tres productos; C también se hace socio
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000001"}';
+insert into categorias (nombre) values ('Snacks');
+insert into socios (empleado_id, categoria_id) select auth.uid(), id from categorias where nombre='Snacks';
+-- Galletas se vende sin inventario; Maní sí lleva
+insert into productos (categoria_id, nombre, precio, maneja_inventario)
+select id, n, 2000, n = 'Maní' from categorias, unnest(array['Papas','Galletas','Maní']) n where nombre='Snacks';
+insert into storage.objects (bucket_id, name) select 'productos', id || '/1.webp' from productos where nombre='Papas';
+update productos set foto = id || '/1.webp' where nombre='Papas';
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003"}';
+insert into socios (empleado_id, categoria_id) select auth.uid(), id from categorias where nombre='Snacks';
+
+-- B no es socio de Snacks: no elimina, no restaura y no archiva por update
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000002"}';
+do $$ declare v_id bigint := (select id from productos where nombre='Papas'); begin
+  begin perform eliminar_producto(v_id); assert false, 'no socio elimina producto';
+  exception when insufficient_privilege then null; end;
+  begin perform eliminar_categoria((select categoria_id from productos where id = v_id)); assert false, 'no socio elimina categoría';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000001"}';
+do $$
+declare v_papas bigint := (select id from productos where nombre='Papas');
+        v_gall  bigint := (select id from productos where nombre='Galletas');
+        v_mani  bigint := (select id from productos where nombre='Maní');
+        v_otra  bigint;
+begin
+  begin update productos set eliminado_en = now() where id = v_gall; assert false, 'archivar por update';
+  exception when insufficient_privilege then null; end;
+
+  -- Sin historial se borra de verdad y devuelve la foto, que queda sin dueño
+  assert eliminar_producto(v_papas) = v_papas || '/1.webp', 'devuelve la foto del borrado';
+  assert not exists (select 1 from productos where id = v_papas), 'sin historial se borra';
+  assert foto_sin_producto(v_papas), 'la foto del borrado la puede quitar cualquiera';
+  begin perform eliminar_producto(v_papas); assert false, 'eliminar dos veces';
+  exception when raise_exception then null; end;
+
+  -- Con ventas se archiva: conserva activo, no se vende ni admite inventario
+  perform registrar_venta(jsonb_build_array(jsonb_build_object('producto_id', v_gall, 'cantidad', 1)));
+  assert eliminar_producto(v_gall) is null, 'archivado no devuelve foto';
+  assert (select eliminado_en is not null and activo from productos where id = v_gall), 'archivado conserva activo';
+  begin
+    perform registrar_venta(jsonb_build_array(jsonb_build_object('producto_id', v_gall, 'cantidad', 1)));
+    assert false, 'vender un archivado';
+  exception when raise_exception then null; end;
+  begin
+    insert into inventario_movimientos (producto_id, tipo, cantidad) values (v_gall, 'entrada', 5);
+    assert false, 'inventario de un archivado';
+  exception when raise_exception then null; end;
+
+  -- Su nombre queda libre; restaurarlo con el nombre ocupado avisa
+  insert into productos (categoria_id, nombre, precio) select categoria_id, 'Galletas', 1500 from productos where id = v_gall
+  returning id into v_otra;
+  begin perform restaurar_producto(v_gall); assert false, 'restaurar con nombre ocupado';
+  exception when raise_exception then assert sqlerrm like 'Ya hay otro producto llamado Galletas en Snacks%', sqlerrm; end;
+  perform eliminar_producto(v_otra);
+  perform restaurar_producto(v_gall);
+  assert (select eliminado_en is null and activo from productos where id = v_gall), 'restaurado como estaba';
+  perform registrar_venta(jsonb_build_array(jsonb_build_object('producto_id', v_gall, 'cantidad', 1)));
+
+  -- Maní tiene inventario: se archiva solo, antes que la categoría
+  insert into inventario_movimientos (producto_id, tipo, cantidad) values (v_mani, 'entrada', 3);
+  perform eliminar_producto(v_mani);
+end $$;
+
+-- Categoría con saldo: primero hay que retirarlo
+do $$ declare v_cat bigint := (select id from categorias where nombre='Snacks'); begin
+  begin perform eliminar_categoria(v_cat); assert false, 'categoría con saldo';
+  exception when raise_exception then
+    assert sqlerrm = 'La categoría aún tiene $4.000 de saldo. Retíralo antes de eliminarla', sqlerrm;
+  end;
+end $$;
+insert into retiros (categoria_id, monto) select id, 4000 from categorias where nombre='Snacks';
+do $$
+declare v_cat  bigint := (select id from categorias where nombre='Snacks');
+        v_gall bigint := (select id from productos where nombre='Galletas' and eliminado_en is null);
+        v_mani bigint := (select id from productos where nombre='Maní');
+begin
+  assert eliminar_categoria(v_cat) = '{}', 'con historial se archiva y no devuelve fotos';
+  assert (select eliminado_en is not null from categorias where id = v_cat), 'categoría archivada';
+  assert (select eliminado_en is not null from productos where id = v_gall), 'sus productos se archivan con ella';
+  begin perform restaurar_producto(v_gall); assert false, 'restaurar producto de categoría archivada';
+  exception when raise_exception then assert sqlerrm = 'Primero restaura la categoría Snacks', sqlerrm; end;
+  begin
+    insert into productos (categoria_id, nombre, precio) values (v_cat, 'Chicles', 500);
+    assert false, 'agregar productos a una categoría archivada';
+  exception when insufficient_privilege then null; end;
+  perform restaurar_categoria(v_cat);
+  assert (select eliminado_en is null from categorias where id = v_cat), 'categoría restaurada';
+  assert (select eliminado_en is null from productos where id = v_gall), 'vuelven los productos archivados con ella';
+  assert (select eliminado_en is not null from productos where id = v_mani), 'el que se eliminó antes sigue eliminado';
+  perform eliminar_categoria(v_cat);
+end $$;
+
+-- C (el otro socio) recibe el aviso; D no puede hacerse socio de la archivada
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000003"}';
+do $$ begin
+  assert (select count(*) from notificaciones where tipo='categoria_eliminada' and mensaje='Ana Ruiz eliminó la categoría Snacks') = 2,
+         'el otro socio recibe el aviso cada vez';
+end $$;
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000004"}';
+do $$ begin
+  begin
+    insert into socios (empleado_id, categoria_id) select auth.uid(), id from categorias where nombre='Snacks';
+    assert false, 'socio de una categoría archivada';
+  exception when insufficient_privilege then null; end;
+  begin perform restaurar_categoria((select id from categorias where nombre='Snacks')); assert false, 'no socio restaura';
+  exception when insufficient_privilege then null; end;
+end $$;
+
+-- Categoría sin historial: se borra con sus socios y productos, y devuelve las fotos
+set local request.jwt.claims = '{"sub":"00000000-0000-0000-0000-000000000001"}';
+insert into categorias (nombre) values ('Vacía');
+insert into socios (empleado_id, categoria_id) select auth.uid(), id from categorias where nombre='Vacía';
+insert into productos (categoria_id, nombre, precio) select id, 'Nada', 1000 from categorias where nombre='Vacía';
+insert into storage.objects (bucket_id, name) select 'productos', id || '/1.webp' from productos where nombre='Nada';
+update productos set foto = id || '/1.webp' where nombre='Nada';
+do $$
+declare v_cat bigint := (select id from categorias where nombre='Vacía');
+        v_prod bigint := (select id from productos where nombre='Nada');
+begin
+  assert eliminar_categoria(v_cat) = array[v_prod || '/1.webp'], 'devuelve las fotos de sus productos';
+  assert not exists (select 1 from categorias where id = v_cat), 'categoría borrada';
+  assert not exists (select 1 from productos where id = v_prod), 'productos borrados';
+  assert not exists (select 1 from socios where categoria_id = v_cat), 'socios borrados';
+end $$;
+
 -- ===== anon no ve nada =====
 reset role;
 set local role anon;

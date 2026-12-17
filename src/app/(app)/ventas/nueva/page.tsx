@@ -17,6 +17,7 @@ export default async function NuevaVentaPage() {
       .from("productos")
       .select("id, nombre, precio, foto, maneja_inventario, categorias(nombre)")
       .eq("activo", true)
+      .is("eliminado_en", null)
       .order("nombre")
       .throwOnError(),
     supabase.from("stock_producto").select("producto_id, stock").throwOnError(),

@@ -4,7 +4,17 @@ import { MAX_FOTO } from "@/lib/fotos";
 import { formulario } from "@/test/formularios";
 import { fotoPng, noEsFoto } from "@/test/fotos";
 import { usarSupabase } from "@/test/supabase-falso";
-import { actualizarProducto, crearCategoria, crearProducto, salirCategoria, unirseCategoria } from "./actions";
+import {
+  actualizarProducto,
+  crearCategoria,
+  crearProducto,
+  eliminarCategoria,
+  eliminarProducto,
+  restaurarCategoria,
+  restaurarProducto,
+  salirCategoria,
+  unirseCategoria,
+} from "./actions";
 
 vi.mock("@/server/supabase", async () => (await import("@/test/supabase-falso")).moduloSupabase);
 vi.mock("@/server/sesion", async () => (await import("@/test/next")).moduloSesion);
@@ -221,6 +231,78 @@ describe("sociedades", () => {
   test("un error al salir", async () => {
     usarSupabase({ "from:socios": { error: { code: "P0001", message: "Eres el último socio" } } });
     expect(await salirCategoria(undefined, formulario({ categoria_id: "4" }))).toEqual({ error: "Eres el último socio" });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+});
+
+describe("eliminar", () => {
+  test("un producto sin historial se borra junto con su foto", async () => {
+    const supabase = usarSupabase({ "rpc:eliminar_producto": { data: "9/1.webp" } });
+    expect(await eliminarProducto(undefined, formulario({ id: "9" }))).toBeUndefined();
+    expect(supabase.pedidos("rpc:eliminar_producto")).toEqual([[["rpc", "eliminar_producto", { p_id: 9 }]]]);
+    expect(supabase.pedidos("storage:productos.remove")).toEqual([[["remove", ["9/1.webp"]]]]);
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  test("un producto archivado conserva su foto", async () => {
+    const supabase = usarSupabase({ "rpc:eliminar_producto": { data: null } });
+    expect(await eliminarProducto(undefined, formulario({ id: "9" }))).toBeUndefined();
+    expect(supabase.orden()).toEqual(["rpc:eliminar_producto"]);
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  test("si la base de datos lo impide, se dice por qué", async () => {
+    const mensaje = "Solo los socios de la categoría o un admin pueden eliminar sus productos";
+    const supabase = usarSupabase({ "rpc:eliminar_producto": { error: { code: "42501", message: mensaje } } });
+    expect(await eliminarProducto(undefined, formulario({ id: "9" }))).toEqual({ error: mensaje });
+    expect(supabase.orden()).toEqual(["rpc:eliminar_producto"]);
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  test("una categoría sin historial borra las fotos de sus productos", async () => {
+    const supabase = usarSupabase({ "rpc:eliminar_categoria": { data: ["9/1.webp", "10/2.webp"] } });
+    expect(await eliminarCategoria(undefined, formulario({ id: "4" }))).toBeUndefined();
+    expect(supabase.pedidos("rpc:eliminar_categoria")).toEqual([[["rpc", "eliminar_categoria", { p_id: 4 }]]]);
+    expect(supabase.pedidos("storage:productos.remove")).toEqual([[["remove", ["9/1.webp", "10/2.webp"]]]]);
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  test("una categoría archivada no borra fotos", async () => {
+    const supabase = usarSupabase({ "rpc:eliminar_categoria": { data: [] } });
+    expect(await eliminarCategoria(undefined, formulario({ id: "4" }))).toBeUndefined();
+    expect(supabase.orden()).toEqual(["rpc:eliminar_categoria"]);
+  });
+
+  test("una categoría con saldo no se elimina", async () => {
+    const mensaje = "La categoría aún tiene $4.000 de saldo. Retíralo antes de eliminarla";
+    usarSupabase({ "rpc:eliminar_categoria": { error: { code: "P0001", message: mensaje } } });
+    expect(await eliminarCategoria(undefined, formulario({ id: "4" }))).toEqual({ error: mensaje });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  });
+
+  test("si no se pudo borrar la foto, lo demás ya quedó", async () => {
+    usarSupabase({ "rpc:eliminar_producto": { data: "9/1.webp" }, "storage:productos.remove": { error: { message: "Storage caído" } } });
+    expect(await eliminarProducto(undefined, formulario({ id: "9" }))).toBeUndefined();
+    expect(console.error).toHaveBeenCalled();
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+});
+
+describe("restaurar", () => {
+  test.each([
+    ["un producto", restaurarProducto, "restaurar_producto"],
+    ["una categoría", restaurarCategoria, "restaurar_categoria"],
+  ] as const)("%s", async (_, accion, funcion) => {
+    const supabase = usarSupabase();
+    expect(await accion(undefined, formulario({ id: "9" }))).toBeUndefined();
+    expect(supabase.pedidos(`rpc:${funcion}`)).toEqual([[["rpc", funcion, { p_id: 9 }]]]);
+    expect(revalidatePath).toHaveBeenCalledWith("/", "layout");
+  });
+
+  test("si la base de datos lo impide, se dice por qué", async () => {
+    const mensaje = "Primero restaura la categoría Snacks";
+    usarSupabase({ "rpc:restaurar_producto": { error: { code: "P0001", message: mensaje } } });
+    expect(await restaurarProducto(undefined, formulario({ id: "9" }))).toEqual({ error: mensaje });
     expect(revalidatePath).not.toHaveBeenCalled();
   });
 });

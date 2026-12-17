@@ -12,6 +12,9 @@ export function destinoNotificacion(tipo: string, datos: Json | null): string | 
       return "/admin/empleados";
     case "cuenta_aprobada":
       return "/ventas/nueva";
+    // Si se archivó, los socios la encuentran en la pestaña «Eliminados»
+    case "categoria_eliminada":
+      return "/productos";
     default:
       return null;
   }

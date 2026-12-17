@@ -6,9 +6,11 @@ import { requerirEmpleadoActivo } from "@/server/sesion";
 import { aWebp, guardarFoto } from "@/server/fotos";
 import { mensajeError } from "@/lib/errores";
 import { MAX_FOTO } from "@/lib/fotos";
-import { texto } from "@/lib/formulario";
+import { numero, texto } from "@/lib/formulario";
 import { leerCambiosProducto, leerProductoNuevo } from "@/lib/productos";
 import type { Resultado } from "@/lib/acciones";
+
+type Supabase = Awaited<ReturnType<typeof createClient>>;
 
 // Foto del formulario convertida a WebP; sin webp ni error si no eligieron ninguna.
 async function leerFoto(form: FormData): Promise<{ webp?: Buffer; error?: string }> {
@@ -91,4 +93,48 @@ export async function salirCategoria(_: Resultado, form: FormData): Promise<Resu
     .eq("activo", true);
   if (error) return { error: mensajeError(error) };
   revalidatePath("/", "layout");
+}
+
+// Quita del Storage las fotos de los productos borrados. Si falla, lo importante ya se guardó:
+// solo queda una foto sin dueño.
+async function borrarFotos(supabase: Supabase, fotos: string[]) {
+  if (!fotos.length) return;
+  const { error } = await supabase.storage.from("productos").remove(fotos);
+  if (error) console.error("No se pudieron borrar las fotos de los productos eliminados:", error);
+}
+
+// Eliminar y restaurar no tienen mensaje de éxito: la fila (o la tarjeta) desaparece de la lista.
+// Lo que nunca tuvo ventas ni inventario se borra; lo demás se archiva y queda en «Eliminados».
+export async function eliminarProducto(_: Resultado, form: FormData): Promise<Resultado> {
+  await requerirEmpleadoActivo();
+  const supabase = await createClient();
+  const { data: foto, error } = await supabase.rpc("eliminar_producto", { p_id: numero(form, "id") });
+  if (error) return { error: mensajeError(error) };
+  await borrarFotos(supabase, foto ? [foto] : []);
+  revalidatePath("/", "layout");
+}
+
+export async function eliminarCategoria(_: Resultado, form: FormData): Promise<Resultado> {
+  await requerirEmpleadoActivo();
+  const supabase = await createClient();
+  const { data: fotos, error } = await supabase.rpc("eliminar_categoria", { p_id: numero(form, "id") });
+  if (error) return { error: mensajeError(error) };
+  await borrarFotos(supabase, fotos ?? []);
+  revalidatePath("/", "layout");
+}
+
+async function restaurar(funcion: "restaurar_producto" | "restaurar_categoria", form: FormData): Promise<Resultado> {
+  await requerirEmpleadoActivo();
+  const supabase = await createClient();
+  const { error } = await supabase.rpc(funcion, { p_id: numero(form, "id") });
+  if (error) return { error: mensajeError(error) };
+  revalidatePath("/", "layout");
+}
+
+export async function restaurarProducto(_: Resultado, form: FormData): Promise<Resultado> {
+  return restaurar("restaurar_producto", form);
+}
+
+export async function restaurarCategoria(_: Resultado, form: FormData): Promise<Resultado> {
+  return restaurar("restaurar_categoria", form);
 }
