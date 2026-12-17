@@ -36,6 +36,20 @@ export function mensajeConteo(diferencia: number) {
   return diferencia === 1 ? "Sobra 1 unidad: se sumó al stock" : `Sobran ${diferencia} unidades: se sumaron al stock`;
 }
 
+type ConCategoria = { categoria_id: number; categorias: { nombre: string } | null };
+
+// Filtro por categoría de Inventario: las categorías de los productos (sin repetir, por nombre) y
+// los productos de la elegida. `valor` es el ?categoria= de la URL; si no es el id de una de
+// ellas (o viene repetido), se ven todos.
+export function filtrarPorCategoria<P extends ConCategoria>(productos: P[], valor: unknown) {
+  const categorias = [...new Map(productos.map((p) => [p.categoria_id, p.categorias?.nombre ?? ""]))]
+    .map(([id, nombre]) => ({ id, nombre }))
+    .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
+  const elegida = categorias.find((c) => String(c.id) === valor)?.id;
+  const visibles = elegida === undefined ? productos : productos.filter((p) => p.categoria_id === elegida);
+  return { categorias, elegida, visibles };
+}
+
 // Stock por producto, a partir de la vista stock_producto (un stock sin valor es 0)
 export const stockPorProducto = (filas: { producto_id: number | null; stock: number | null }[]) =>
   new Map(filas.map((s) => [s.producto_id, Number(s.stock ?? 0)]));

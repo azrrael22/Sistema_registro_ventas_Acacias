@@ -17,12 +17,14 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const bebidas = { categorias: { nombre: "Bebidas" } };
+const bebidas = { categoria_id: 1, categorias: { nombre: "Bebidas" } };
 const productos = [
   { ...bebidas, id: 1, nombre: "Gaseosa", maneja_inventario: true },
   { ...bebidas, id: 2, nombre: "Agua", maneja_inventario: true },
-  { id: 3, nombre: "Tinto", maneja_inventario: false, categorias: { nombre: "Cafetería" } },
+  { id: 3, nombre: "Tinto", maneja_inventario: false, categoria_id: 2, categorias: { nombre: "Cafetería" } },
 ];
+// Otra sociedad con inventario: aparecen las pestañas por categoría
+const papas = { id: 4, nombre: "Papas", maneja_inventario: true, categoria_id: 3, categorias: { nombre: "Snacks" } };
 const movimientos = [
   { id: 10, tipo: "entrada", cantidad: 24, fecha: "2026-11-25T14:00:00Z", nota: "pedido", productos: { nombre: "Gaseosa" }, empleados: { nombre: "Ana Rojas" } },
   { id: 9, tipo: "ajuste", cantidad: -2, fecha: "2026-11-24T20:00:00Z", nota: null, productos: { nombre: "Agua" }, empleados: { nombre: "Luis Pérez" } },
@@ -36,7 +38,9 @@ const datos = (cambios = {}) =>
     "from:inventario_movimientos": { data: movimientos },
     ...cambios,
   });
-const abrir = async () => render(await InventarioPage());
+const abrir = async (categoria?: string) =>
+  render(await InventarioPage({ params: Promise.resolve({}), searchParams: Promise.resolve({ categoria }) }));
+const pestanas = () => screen.queryByRole("navigation", { name: "Categorías que se muestran" });
 const tarjeta = (titulo: string) => within(screen.getByRole("heading", { name: titulo }).parentElement!);
 
 describe("InventarioPage", () => {
@@ -102,6 +106,43 @@ describe("InventarioPage", () => {
     await abrir();
     expect(screen.getByText("Solo los socios manejan inventario. Hazte socio de una categoría en “Productos y socios”.")).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "Stock actual" })).toBeNull();
+  });
+
+  test("con una sola categoría con inventario no hay pestañas", async () => {
+    datos();
+    await abrir();
+    expect(pestanas()).toBeNull();
+  });
+
+  test("con varias categorías, las pestañas: «Todas» activa y luego cada una", async () => {
+    datos({ "from:productos": { data: [...productos, papas] } });
+    await abrir();
+    const enlaces = within(pestanas()!).getAllByRole("link");
+    expect(enlaces.map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("aria-current")])).toEqual([
+      ["Todas", "/inventario", "page"],
+      ["Bebidas", "/inventario?categoria=1", null],
+      ["Snacks", "/inventario?categoria=3", null],
+    ]);
+    expect(tarjeta("Stock actual").getAllByRole("listitem").map((f) => f.textContent)).toEqual(["Gaseosa · Bebidas12", "Agua · Bebidas2", "Papas · Snacks0"]);
+  });
+
+  test("una categoría elegida: su pestaña activa y solo sus productos", async () => {
+    const supabase = datos({ "from:productos": { data: [...productos, papas] } });
+    await abrir("3");
+    expect(within(pestanas()!).getByRole("link", { name: "Snacks" }).getAttribute("aria-current")).toBe("page");
+    expect(within(pestanas()!).getByRole("link", { name: "Todas" }).getAttribute("aria-current")).toBeNull();
+    expect(supabase.pedidos("from:stock_producto")[0]).toContainEqual(["in", "producto_id", [4]]);
+    expect(supabase.pedidos("from:inventario_movimientos")[0]).toContainEqual(["in", "producto_id", [4]]);
+    const opciones = within(screen.getByRole("combobox", { name: "Producto" })).getAllByRole("option");
+    expect(opciones.map((o) => o.textContent)).toEqual(["Snacks · Papas"]);
+    expect(tarjeta("Stock actual").getAllByRole("listitem").map((f) => f.textContent)).toEqual(["Papas · Snacks0"]);
+  });
+
+  test("una categoría que no es suya muestra todas", async () => {
+    const supabase = datos({ "from:productos": { data: [...productos, papas] } });
+    await abrir("2");
+    expect(within(pestanas()!).getByRole("link", { name: "Todas" }).getAttribute("aria-current")).toBe("page");
+    expect(supabase.pedidos("from:stock_producto")[0]).toContainEqual(["in", "producto_id", [1, 2, 4]]);
   });
 
   test("un socio cuyos productos no llevan inventario", async () => {
