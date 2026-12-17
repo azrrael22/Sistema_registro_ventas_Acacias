@@ -5,9 +5,10 @@ import { Suspense } from "react";
 import { stockBajo, dinero,dineroCorto, fecha, fechaCorta, hoy, porcentaje, rangoFechas } from "@/lib/formato";
 import { obtenerReporte } from "@/server/reportes";
 import { PERIODOS, leerFiltros, type Filtros, type Periodo } from "@/lib/reportes";
-import { Aviso, Boton, Entrada, Esqueleto, Etiqueta, Monto, Pestanas, Tarjeta, Titulo, Vacio, claseBoton, cx } from "@/components/ui";
+import { Aviso, Boton, Entrada, Etiqueta, Monto, Pestanas, Tarjeta, Titulo, Vacio, claseBoton, cx } from "@/components/ui";
 import { BotonImprimir } from "@/components/boton-imprimir";
 import { Marca } from "@/components/marca";
+import { Generando } from "./generando";
 
 export const metadata: Metadata = { title: "Reportes" };
 
@@ -410,23 +411,5 @@ function Perdidas({ unidades, valor }: { unidades: number; valor: number }) {
       <p className="font-medium text-red-700 dark:text-red-400">{unidades.toLocaleString("es-CO")}</p>
       <Monto valor={valor} className="text-xs font-normal text-stone-500 dark:text-stone-400" />
     </>
-  );
-}
-
-function Generando() {
-  return (
-    <div role="status" aria-live="polite" className="flex flex-col gap-4">
-      <p className="flex items-center gap-2 text-sm font-medium text-stone-600 dark:text-stone-400">
-        <span className="size-4 animate-spin rounded-full border-2 border-emerald-600 border-t-transparent dark:border-emerald-500" aria-hidden />
-        Generando reporte…
-      </p>
-      <Esqueleto className="h-24" />
-      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-5">
-        {[0, 1, 2, 3, 4].map((i) => (
-          <Esqueleto key={i} className={cx("h-24", i === 4 && "col-span-2 lg:col-span-1")} />
-        ))}
-      </div>
-      <Esqueleto className="h-64" />
-    </div>
   );
 }

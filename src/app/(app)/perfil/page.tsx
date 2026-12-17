@@ -2,27 +2,15 @@ import type { Metadata } from "next";
 import { createClient } from "@/server/supabase";
 import { requerirEmpleadoActivo } from "@/server/sesion";
 import { documento } from "@/lib/documentos";
-import { Aviso, Entrada, Etiqueta, Tarjeta, Titulo } from "@/components/ui";
+import { Aviso, Entrada, Etiqueta, Titulo } from "@/components/ui";
 import { BotonEnvio } from "@/components/boton-envio";
 import { FormAccion } from "@/components/form-accion";
 import { EntradaContrasena } from "@/components/entrada-contrasena";
 import { CamposNombre } from "@/components/campos-nombre";
 import { actualizarNombre, cambiarContrasena, cambiarCorreo } from "./actions";
+import { SECCIONES, Seccion } from "./seccion";
 
 export const metadata: Metadata = { title: "Mi perfil" };
-
-// En escritorio, cada sección va en dos columnas: título y explicación a la izquierda, tarjeta a la derecha
-function Seccion({ titulo, explicacion, children }: { titulo: string; explicacion: string; children: React.ReactNode }) {
-  return (
-    <section className="grid gap-3 lg:grid-cols-[16rem_minmax(0,36rem)] lg:gap-8">
-      <div>
-        <h2 className="font-medium text-stone-900 dark:text-stone-50">{titulo}</h2>
-        <p className="mt-1 text-sm text-stone-600 dark:text-stone-400">{explicacion}</p>
-      </div>
-      <Tarjeta>{children}</Tarjeta>
-    </section>
-  );
-}
 
 // Lo que no se edita aquí se muestra como dato, con la misma etiqueta que los campos
 function Dato({ etiqueta, children, ayuda }: { etiqueta: string; children: React.ReactNode; ayuda?: string }) {
@@ -48,7 +36,7 @@ export default async function PerfilPage({ searchParams }: PageProps<"/perfil">)
     <>
       <Titulo>Mi perfil</Titulo>
       <div className="flex flex-col gap-8">
-        <Seccion titulo="Datos personales" explicacion="Así te ven los demás en ventas, retiros e inventario">
+        <Seccion {...SECCIONES.datos}>
           <div className="flex flex-col gap-4">
             <Dato etiqueta="Documento" ayuda="Para corregirlo, pídeselo a un administrador">
               {yo.tipo_documento && yo.numero_documento ? (
@@ -64,7 +52,7 @@ export default async function PerfilPage({ searchParams }: PageProps<"/perfil">)
           </div>
         </Seccion>
 
-        <Seccion titulo="Correo" explicacion="Con él ingresas y ahí te llegan las notificaciones">
+        <Seccion {...SECCIONES.correo}>
           <div className="flex flex-col gap-4">
             <Dato etiqueta="Correo actual">{data.user?.email ?? yo.email}</Dato>
             {error === "enlace" && <Aviso>El enlace para cambiar el correo venció o ya se usó. Si el cambio no se hizo, pídelo de nuevo.</Aviso>}
@@ -78,7 +66,7 @@ export default async function PerfilPage({ searchParams }: PageProps<"/perfil">)
           </div>
         </Seccion>
 
-        <Seccion titulo="Contraseña" explicacion="Se pide la actual para que nadie la cambie desde una sesión que quedó abierta">
+        <Seccion {...SECCIONES.contrasena}>
           <FormAccion accion={cambiarContrasena} className="flex flex-col gap-3">
             <Etiqueta texto="Contraseña actual">
               <EntradaContrasena name="actual" required autoComplete="current-password" />

@@ -126,9 +126,11 @@ export function Aviso({ tipo = "error", children }: { tipo?: keyof typeof estilo
   );
 }
 
-// Bloque gris que ocupa el lugar del contenido mientras carga (loading.tsx, Generando…)
+// Bloque gris que ocupa el lugar del contenido mientras carga (loading.tsx, Generando…). Sin
+// redondeo propio: lo pone quien lo usa (un rounded-xl de base le ganaría a cualquier otro).
+// En oscuro es stone-700/60 para que se vea también dentro de una tarjeta (stone-800).
 export function Esqueleto({ className }: { className?: string }) {
-  return <div aria-hidden className={cx("rounded-xl bg-stone-200/60 motion-safe:animate-pulse dark:bg-stone-800", className)} />;
+  return <div aria-hidden className={cx("bg-stone-200/60 motion-safe:animate-pulse dark:bg-stone-700/60", className)} />;
 }
 
 export function Vacio({ children }: { children: React.ReactNode }) {
