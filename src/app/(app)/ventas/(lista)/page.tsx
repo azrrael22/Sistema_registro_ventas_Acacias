@@ -4,17 +4,28 @@ import { createClient } from "@/server/supabase";
 import { requerirEmpleadoActivo } from "@/server/sesion";
 import { misProductos } from "@/server/consultas";
 import { horaDe, porDia, tituloDia } from "@/lib/formato";
+import { filtrarPorCategoria } from "@/lib/inventario";
 import { Monto, Pestanas, Tiquete, Titulo, Vacio, claseBoton, cx } from "@/components/ui";
 import { IconoMas } from "@/components/iconos";
+import { hrefVentas, leerVista } from "./filtros";
 
 export const metadata: Metadata = { title: "Ventas" };
 
 export default async function VentasPage({ searchParams }: PageProps<"/ventas">) {
   const empleado = await requerirEmpleadoActivo();
-  const { ver } = await searchParams;
-  // "todas" es solo para admin; cualquier otro valor muestra "Mis ventas".
-  const vista = ver === "categorias" || (ver === "todas" && empleado.es_admin) ? ver : undefined;
+  const { ver, categoria } = await searchParams;
+  const vista = leerVista(ver, empleado.es_admin);
   const supabase = await createClient();
+
+  // Las categorías del filtro salen de los productos vigentes: en «Mis categorías», los de sus
+  // sociedades; si no, los de todo el catálogo (un producto vigente está en una categoría vigente).
+  const productos: { id: number; categoria_id: number; categorias: { nombre: string } | null }[] =
+    vista === "categorias"
+      ? await misProductos(empleado.id)
+      : (await supabase.from("productos").select("id, categoria_id, categorias(nombre)").is("eliminado_en", null).throwOnError()).data;
+  const { categorias, elegida, visibles } = filtrarPorCategoria(productos, categoria);
+  const ids = visibles.map((p) => p.id);
+  const porProducto = vista === "categorias" || elegida !== undefined;
 
   // Filtro explícito: la RLS deja ver todas las ventas a un admin.
   // Con !inner solo llegan las ventas con ítems que pasan el filtro, y solo esos ítems.
@@ -23,10 +34,10 @@ export default async function VentasPage({ searchParams }: PageProps<"/ventas">)
     .select("id, tipo, fecha, nota, empleado_id, venta_origen_id, empleados(nombre), venta_items!inner(id, cantidad, precio_unitario, precio_lista, productos(nombre))")
     .order("fecha", { ascending: false })
     .limit(100);
-  const ids = vista === "categorias" ? (await misProductos(empleado.id)).map((p) => p.id) : [];
   if (!vista) consulta = consulta.eq("empleado_id", empleado.id);
-  if (vista === "categorias") consulta = consulta.in("venta_items.producto_id", ids);
-  const { data: ventas } = vista === "categorias" && !ids.length ? { data: [] } : await consulta.throwOnError();
+  if (porProducto) consulta = consulta.in("venta_items.producto_id", ids);
+  const { data: ventas } = porProducto && !ids.length ? { data: [] } : await consulta.throwOnError();
+  const nombreElegida = categorias.find((c) => c.id === elegida)?.nombre;
 
   // Agrupadas por día, de la más reciente a la más antigua. Sin total diario: con el
   // límite de 100 ventas, el día más antiguo de la lista puede llegar incompleto.
@@ -46,14 +57,30 @@ export default async function VentasPage({ searchParams }: PageProps<"/ventas">)
       <Pestanas
         etiqueta="Ventas que se muestran"
         opciones={[
-          { href: "/ventas", texto: "Mis ventas", activa: !vista },
-          { href: "/ventas?ver=categorias", texto: "Mis categorías", activa: vista === "categorias" },
-          ...(empleado.es_admin ? [{ href: "/ventas?ver=todas", texto: "Todas", activa: vista === "todas" }] : []),
+          // Al cambiar de vista se conserva la categoría; si la vista no la ofrece, se ven todas
+          { href: hrefVentas(undefined, elegida), texto: "Mis ventas", activa: !vista },
+          { href: hrefVentas("categorias", elegida), texto: "Mis categorías", activa: vista === "categorias" },
+          ...(empleado.es_admin ? [{ href: hrefVentas("todas", elegida), texto: "Todas", activa: vista === "todas" }] : []),
         ]}
       />
+      {/* Con una sola categoría, «Todas las categorías» y ella mostrarían lo mismo. No dice solo
+          «Todas»: el admin ya tiene una pestaña «Todas» arriba. */}
+      {categorias.length > 1 && (
+        <Pestanas
+          etiqueta="Categorías que se muestran"
+          opciones={[
+            { href: hrefVentas(vista), texto: "Todas las categorías", activa: elegida === undefined },
+            ...categorias.map((c) => ({ href: hrefVentas(vista, c.id), texto: c.nombre, activa: elegida === c.id })),
+          ]}
+        />
+      )}
 
       {!ventas?.length ? (
-        <Vacio>{vista === "categorias" && !ids.length ? "Aún no eres socio de ninguna categoría" : "No hay ventas registradas"}</Vacio>
+        <Vacio>
+          {vista === "categorias" && !productos.length
+            ? "Aún no eres socio de ninguna categoría"
+            : `No hay ventas registradas${nombreElegida ? ` de ${nombreElegida}` : ""}`}
+        </Vacio>
       ) : (
         <div className="flex flex-col gap-6">
           {dias.map(([dia, delDia]) => (

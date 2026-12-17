@@ -19,6 +19,8 @@ export default function CargandoVentas() {
       </Titulo>
       <AvisoCargando texto="Cargando ventas…" />
       <EsqueletoPestanas className="w-64" />
+      {/* La fila de categorías, que casi siempre está (se oculta con una sola) */}
+      <EsqueletoPestanas className="w-96" />
 
       <div aria-hidden>
         <Linea className="mb-3 w-24" />
