@@ -3,45 +3,61 @@ import Link from "next/link";
 import { createClient } from "@/server/supabase";
 import { requerirEmpleadoActivo } from "@/server/sesion";
 import { misProductos } from "@/server/consultas";
-import { horaDe, porDia, tituloDia } from "@/lib/formato";
+import { porDia, tituloDia } from "@/lib/formato";
 import { filtrarPorCategoria } from "@/lib/inventario";
-import { Monto, Pestanas, Tiquete, Titulo, Vacio, claseBoton, cx } from "@/components/ui";
+import { Pestanas, Titulo, Vacio, claseBoton } from "@/components/ui";
 import { IconoMas } from "@/components/iconos";
-import { hrefVentas, leerVista } from "./filtros";
+import { type Vista, hrefVentas, leerVista, textoVacio } from "./filtros";
+import { TiqueteVenta } from "./tiquete-venta";
 
 export const metadata: Metadata = { title: "Ventas" };
 
-export default async function VentasPage({ searchParams }: PageProps<"/ventas">) {
-  const empleado = await requerirEmpleadoActivo();
-  const { ver, categoria } = await searchParams;
-  const vista = leerVista(ver, empleado.es_admin);
+// Las categorías del filtro salen de los productos vigentes: en «Mis categorías», los de sus
+// sociedades; si no, los de todo el catálogo (un producto vigente está en una categoría vigente).
+// `ids`: los productos cuyas ventas se muestran; undefined si no se filtra por producto («Mis
+// ventas» y «Todas» sin categoría elegida), así ahí salen también las de productos eliminados.
+async function filtroCategorias(vista: Vista, empleadoId: string, categoria: unknown) {
   const supabase = await createClient();
-
-  // Las categorías del filtro salen de los productos vigentes: en «Mis categorías», los de sus
-  // sociedades; si no, los de todo el catálogo (un producto vigente está en una categoría vigente).
   const productos: { id: number; categoria_id: number; categorias: { nombre: string } | null }[] =
     vista === "categorias"
-      ? await misProductos(empleado.id)
+      ? await misProductos(empleadoId)
       : (await supabase.from("productos").select("id, categoria_id, categorias(nombre)").is("eliminado_en", null).throwOnError()).data;
   const { categorias, elegida, visibles } = filtrarPorCategoria(productos, categoria);
-  const ids = visibles.map((p) => p.id);
-  const porProducto = vista === "categorias" || elegida !== undefined;
+  return {
+    categorias,
+    elegida,
+    nombreElegida: categorias.find((c) => c.id === elegida)?.nombre,
+    ids: vista === "categorias" || elegida !== undefined ? visibles.map((p) => p.id) : undefined,
+    sinSociedades: vista === "categorias" && !productos.length,
+  };
+}
 
-  // Filtro explícito: la RLS deja ver todas las ventas a un admin.
-  // Con !inner solo llegan las ventas con ítems que pasan el filtro, y solo esos ítems.
+// Las 100 ventas más recientes que se muestran.
+// Filtro explícito: la RLS deja ver todas las ventas a un admin.
+// Con !inner solo llegan las ventas con ítems que pasan el filtro, y solo esos ítems.
+async function cargarVentas(vista: Vista, empleadoId: string, ids: number[] | undefined) {
+  if (ids?.length === 0) return [];
+  const supabase = await createClient();
   let consulta = supabase
     .from("ventas")
     .select("id, tipo, fecha, nota, empleado_id, venta_origen_id, empleados(nombre), venta_items!inner(id, cantidad, precio_unitario, precio_lista, productos(nombre))")
     .order("fecha", { ascending: false })
     .limit(100);
-  if (!vista) consulta = consulta.eq("empleado_id", empleado.id);
-  if (porProducto) consulta = consulta.in("venta_items.producto_id", ids);
-  const { data: ventas } = porProducto && !ids.length ? { data: [] } : await consulta.throwOnError();
-  const nombreElegida = categorias.find((c) => c.id === elegida)?.nombre;
+  if (!vista) consulta = consulta.eq("empleado_id", empleadoId);
+  if (ids) consulta = consulta.in("venta_items.producto_id", ids);
+  return (await consulta.throwOnError()).data;
+}
+
+export default async function VentasPage({ searchParams }: PageProps<"/ventas">) {
+  const empleado = await requerirEmpleadoActivo();
+  const { ver, categoria } = await searchParams;
+  const vista = leerVista(ver, empleado.es_admin);
+  const { categorias, elegida, nombreElegida, ids, sinSociedades } = await filtroCategorias(vista, empleado.id, categoria);
+  const ventas = await cargarVentas(vista, empleado.id, ids);
 
   // Agrupadas por día, de la más reciente a la más antigua. Sin total diario: con el
   // límite de 100 ventas, el día más antiguo de la lista puede llegar incompleto.
-  const dias = porDia(ventas ?? []);
+  const dias = porDia(ventas);
 
   return (
     <>
@@ -75,80 +91,19 @@ export default async function VentasPage({ searchParams }: PageProps<"/ventas">)
         />
       )}
 
-      {!ventas?.length ? (
-        <Vacio>
-          {vista === "categorias" && !productos.length
-            ? "Aún no eres socio de ninguna categoría"
-            : `No hay ventas registradas${nombreElegida ? ` de ${nombreElegida}` : ""}`}
-        </Vacio>
+      {!ventas.length ? (
+        <Vacio>{textoVacio(sinSociedades, nombreElegida)}</Vacio>
       ) : (
         <div className="flex flex-col gap-6">
           {dias.map(([dia, delDia]) => (
             <div key={dia}>
               <h2 className="mb-3 text-sm font-medium text-stone-600 dark:text-stone-400">{tituloDia(dia)}</h2>
-              {/* Cada venta es su tiquete, como el que se ve al ingresar: encabezado, líneas, punteado y total */}
               <ul className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {delDia.map((v) => {
-                  const esDevolucion = v.tipo === "devolucion";
-                  // En una devolución las líneas y el total salen en negativo, como en una nota crédito
-                  const signo = esDevolucion ? -1 : 1;
-                  const total = v.venta_items.reduce((t, i) => t + i.cantidad * Number(i.precio_unitario), 0);
-                  return (
-                    <li key={v.id}>
-                      <Tiquete>
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <p className="font-medium text-stone-900 dark:text-stone-50">
-                              {esDevolucion ? "Devolución" : "Venta"} #{v.id}
-                              {v.venta_origen_id && <span className="font-normal text-stone-500 dark:text-stone-400"> de #{v.venta_origen_id}</span>}
-                            </p>
-                            <p className="text-xs text-stone-500 dark:text-stone-400">
-                              {horaDe(v.fecha)} · {v.empleado_id === empleado.id ? "tú" : v.empleados?.nombre}
-                            </p>
-                          </div>
-                          {/* La acción no es parte del tiquete: va en la letra de la app */}
-                          {!esDevolucion && (
-                            <Link
-                              href={`/ventas/${v.id}/devolver`}
-                              className="-my-2 -mr-2 shrink-0 rounded-md p-2 font-sans text-sm text-stone-500 transition-colors hover:bg-stone-100 hover:text-stone-900 focus-visible:outline-2 focus-visible:outline-emerald-700 pointer-coarse:-my-3 pointer-coarse:py-3 dark:text-stone-400 dark:hover:bg-stone-700 dark:hover:text-stone-50 dark:focus-visible:outline-emerald-500"
-                            >
-                              Registrar devolución
-                            </Link>
-                          )}
-                        </div>
-
-                        <ul className="mt-3 flex flex-col gap-1 border-t border-dashed border-stone-300 pt-3 dark:border-stone-600">
-                          {v.venta_items.map((i) => (
-                            <li key={i.id} className="flex justify-between gap-3">
-                              <span className="min-w-0 text-stone-700 dark:text-stone-300">
-                                {i.cantidad} × {i.productos?.nombre}
-                              </span>
-                              <span className="shrink-0 text-right text-stone-900 dark:text-stone-50">
-                                {Number(i.precio_lista) > Number(i.precio_unitario) && (
-                                  <>
-                                    <s className="text-stone-500 dark:text-stone-400">
-                                      <span className="sr-only">antes </span>
-                                      <Monto valor={signo * i.cantidad * Number(i.precio_lista)} />
-                                    </s>{" "}
-                                  </>
-                                )}
-                                <Monto valor={signo * i.cantidad * Number(i.precio_unitario)} />
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        <div className="mt-3 flex items-baseline justify-between border-t border-dashed border-stone-300 pt-3 dark:border-stone-600">
-                          <span className="text-stone-600 dark:text-stone-400">Total</span>
-                          <Monto
-                            valor={signo * total}
-                            className={cx("text-base font-medium", esDevolucion ? "text-amber-800 dark:text-amber-400" : "text-stone-900 dark:text-stone-50")}
-                          />
-                        </div>
-                        {v.nota && <p className="mt-3 text-stone-500 dark:text-stone-400">“{v.nota}”</p>}
-                      </Tiquete>
-                    </li>
-                  );
-                })}
+                {delDia.map((v) => (
+                  <li key={v.id}>
+                    <TiqueteVenta venta={v} empleadoId={empleado.id} />
+                  </li>
+                ))}
               </ul>
             </div>
           ))}
